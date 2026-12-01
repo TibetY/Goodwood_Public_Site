@@ -30,6 +30,22 @@ import ArrowDropDownIcon from '@mui/icons-material/ArrowDropDown';
 import { useAuth } from '../../context/auth-context';
 import { useTranslation } from 'react-i18next';
 import FolderPickerDialog from '../../components/FolderPickerDialog';
+import { supabase } from '../../utils/supabase';
+import { imageUrl, imageSrcSet } from '../../utils/images';
+
+const MAX_UPLOAD_BYTES = 10 * 1024 * 1024; // keep in sync with netlify/shared/photos.ts
+
+function isHeicFile(file: File): boolean {
+    return /^image\/hei[cf]$/i.test(file.type) || /\.hei[cf]$/i.test(file.name);
+}
+
+/** Convert a HEIC/HEIF photo to JPEG. The converter is ~2 MB, so load it only when needed. */
+async function convertHeicToJpeg(file: File): Promise<File> {
+    const { heicTo } = await import('heic-to');
+    const blob = await heicTo({ blob: file, type: 'image/jpeg', quality: 0.9 });
+    const name = file.name.replace(/\.hei[cf]$/i, '') + '.jpg';
+    return new File([blob], name, { type: 'image/jpeg', lastModified: file.lastModified });
+}
 
 const BUCKET = 'photos';
 
@@ -191,7 +207,8 @@ export default function ManagePhotos() {
     const uploadFiles = async (files: File[], destinationPath: string = currentPath) => {
         if (files.length === 0) return;
 
-        const imageFiles = files.filter((f) => f.type.startsWith('image/'));
+        // Some browsers report HEIC with an empty MIME type, so also match by extension.
+        const imageFiles = files.filter((f) => f.type.startsWith('image/') || isHeicFile(f));
         if (imageFiles.length === 0) {
             setError('No valid image files selected. Supported formats: JPG, PNG, GIF, WebP, HEIC');
             return;
@@ -207,25 +224,27 @@ export default function ManagePhotos() {
         let failed = 0;
         const failedNames: string[] = [];
 
-        for (const file of imageFiles) {
-            if (file.size > 10 * 1024 * 1024) {
-                failed++;
-                failedNames.push(`${file.name} (too large)`);
-                setUploadProgress(uploaded + failed);
-                continue;
-            }
-
-            setUploadStatusText(`Uploading ${file.name}...`);
+        for (const original of imageFiles) {
+            setUploadStatusText(`Uploading ${original.name}...`);
 
             try {
-                const reader = new FileReader();
-                const base64 = await new Promise<string>((resolve, reject) => {
-                    reader.onload = () => resolve(reader.result as string);
-                    reader.onerror = reject;
-                    reader.readAsDataURL(file);
-                });
+                // HEIC (iPhone default) only displays in Safari and the image CDN
+                // can't resize it, so convert to JPEG before it leaves the browser.
+                let file = original;
+                if (isHeicFile(original)) {
+                    setUploadStatusText(`Converting ${original.name}...`);
+                    file = await convertHeicToJpeg(original);
+                }
 
-                const response = await fetch('/.netlify/functions/upload-photo', {
+                if (file.size > MAX_UPLOAD_BYTES) {
+                    failed++;
+                    failedNames.push(`${original.name} (too large)`);
+                    setUploadProgress(uploaded + failed);
+                    continue;
+                }
+
+                // 1. Ask our function for a signed upload URL (checks login + path).
+                const response = await fetch('/.netlify/functions/create-photo-upload-url', {
                     method: 'POST',
                     headers: {
                         'Authorization': `Bearer ${session?.access_token}`,
@@ -233,23 +252,39 @@ export default function ManagePhotos() {
                     },
                     body: JSON.stringify({
                         fileName: file.name,
-                        fileData: base64,
                         fileType: file.type,
+                        fileSize: file.size,
                         folderPath: destinationPath,
                     }),
                 });
 
                 if (!response.ok) {
-                    const errData = await response.json();
-                    console.error(`Failed to upload ${file.name}:`, errData.error);
+                    const errData = await response.json().catch(() => ({}));
+                    console.error(`Failed to upload ${original.name}:`, errData.error);
                     failed++;
-                    failedNames.push(file.name);
+                    failedNames.push(original.name);
                 } else {
-                    uploaded++;
+                    // 2. Send the file straight to Supabase — it never passes through
+                    // Netlify, so the ~6 MB function body limit no longer applies.
+                    const { path, token } = await response.json();
+                    const { error: uploadError } = await supabase.storage
+                        .from(BUCKET)
+                        .uploadToSignedUrl(path, token, file, {
+                            contentType: file.type,
+                            cacheControl: '86400',
+                        });
+                    if (uploadError) {
+                        console.error(`Failed to upload ${original.name}:`, uploadError.message);
+                        failed++;
+                        failedNames.push(original.name);
+                    } else {
+                        uploaded++;
+                    }
                 }
-            } catch {
+            } catch (err) {
+                console.error(`Failed to upload ${original.name}:`, err);
                 failed++;
-                failedNames.push(file.name);
+                failedNames.push(original.name);
             }
 
             setUploadProgress(uploaded + failed);
@@ -733,7 +768,7 @@ export default function ManagePhotos() {
                     type="file"
                     hidden
                     multiple
-                    accept="image/*"
+                    accept="image/*,.heic,.heif"
                     onChange={handleUpload}
                 />
 
@@ -992,9 +1027,12 @@ export default function ManagePhotos() {
                                                     }}
                                                 >
                                                     <img
-                                                        src={getPublicUrl(photo.path)}
+                                                        src={imageUrl(getPublicUrl(photo.path), { width: 400 })}
+                                                        srcSet={imageSrcSet(getPublicUrl(photo.path), [300, 400, 600, 800])}
+                                                        sizes="(max-width: 599px) 50vw, (max-width: 899px) 33vw, (max-width: 1199px) 25vw, 220px"
                                                         alt={photo.name}
                                                         loading="lazy"
+                                                        decoding="async"
                                                         style={{
                                                             position: 'absolute',
                                                             top: 0,

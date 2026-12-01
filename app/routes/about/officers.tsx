@@ -2,6 +2,7 @@ import { useLoaderData } from 'react-router';
 import { Container, Typography, Box, Grid } from '@mui/material';
 import { useTranslation } from 'react-i18next';
 import { supabase } from '../../utils/supabase';
+import { imageUrl, imageSrcSet } from '../../utils/images';
 import type { Route } from './+types/officers';
 
 interface Officer {
@@ -98,7 +99,11 @@ export default function Officers() {
                                     {officer.image ? (
                                         <Box
                                             component="img"
-                                            src={officer.image}
+                                            src={imageUrl(officer.image, { width: 400 })}
+                                            srcSet={imageSrcSet(officer.image, [300, 400, 600, 800])}
+                                            sizes="(max-width: 599px) 100vw, (max-width: 899px) 50vw, (max-width: 1199px) 33vw, 300px"
+                                            loading="lazy"
+                                            decoding="async"
                                             alt={officer.name}
                                             sx={{
                                                 width: '100%',

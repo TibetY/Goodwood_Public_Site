@@ -23,3 +23,8 @@
   to = "https://goodwood159.ca/:splat"
   status = 301
   force = true
+
+# Netlify Image CDN (/.netlify/images) may fetch and resize photos from
+# Supabase Storage's public buckets. See app/utils/images.ts.
+[images]
+  remote_images = ["https://[a-z0-9]+\\.supabase\\.co/storage/v1/object/public/.*"]

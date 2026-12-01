@@ -29,6 +29,7 @@ import UploadIcon from '@mui/icons-material/Upload';
 import { useAuth } from '../../context/auth-context';
 import { useTranslation } from 'react-i18next';
 import { supabase } from '../../utils/supabase';
+import { imageUrl } from '../../utils/images';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 
 interface Officer {
@@ -306,7 +307,7 @@ export default function ManageOfficers() {
                                     <TableCell>
                                         <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
                                             {officer.image ? (
-                                                <Avatar src={officer.image} alt={officer.name} />
+                                                <Avatar src={imageUrl(officer.image, { width: 80 })} alt={officer.name} />
                                             ) : (
                                                 <Avatar>{getInitials(officer.name)}</Avatar>
                                             )}

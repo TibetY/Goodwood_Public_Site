@@ -8,6 +8,7 @@ import {
 import CloseIcon from '@mui/icons-material/Close';
 import { useTranslation } from 'react-i18next';
 import { createClient } from '@supabase/supabase-js';
+import { imageUrl, imageSrcSet } from '~/utils/images';
 
 const BUCKET = 'photos';
 const IMAGE_EXTENSIONS = /\.(jpg|jpeg|png|gif|webp|heic)$/i;
@@ -130,6 +131,8 @@ export default function Photos() {
     const isXs = useMediaQuery(theme.breakpoints.down('sm'));
     const isSm = useMediaQuery(theme.breakpoints.between('sm', 'md'));
     const cols = isXs ? 1 : isSm ? 2 : 3;
+    // Matches the masonry columns above: one column on phones, two on tablets, three in a ~1150px container.
+    const thumbSizes = '(max-width: 599px) 100vw, (max-width: 899px) 50vw, 400px';
 
     const getEventDisplayName = (yearFolder: string, eventFolder: string) => {
         if (!eventFolder) return '';
@@ -274,9 +277,12 @@ export default function Photos() {
                                                             }}
                                                         >
                                                             <img
-                                                                src={photo.url}
+                                                                src={imageUrl(photo.url, { width: 600 })}
+                                                                srcSet={imageSrcSet(photo.url, [400, 600, 900, 1200])}
+                                                                sizes={thumbSizes}
                                                                 alt={photo.name}
                                                                 loading="lazy"
+                                                                decoding="async"
                                                                 style={{ display: 'block', width: '100%', borderRadius: 4 }}
                                                             />
                                                         </Box>
@@ -322,7 +328,9 @@ export default function Photos() {
                     {selected && (
                         <Box
                             component="img"
-                            src={selected.url}
+                            src={imageUrl(selected.url, { width: 1600, quality: 85 })}
+                            srcSet={imageSrcSet(selected.url, [1000, 1600, 2400], 85)}
+                            sizes="(max-width: 1200px) 100vw, 1200px"
                             alt={selected.name}
                             sx={{
                                 width: '100%',
